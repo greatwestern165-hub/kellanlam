@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log In · Simple Chat</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <section class="auth-screen" id="authScreen" aria-label="Sign in required">
+    <div class="auth-top-right">
+      <button class="icon-btn" id="authThemeBtn" type="button" title="Toggle theme">🌙</button>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-brand">
+        <h1>Simple Chat</h1>
+        <span class="badge" id="authModeBadge">
+          <span class="dot" id="authModeDot"></span>
+          <span id="authModeText">Local Accounts</span>
+        </span>
+      </div>
+      <p class="auth-subtitle">Sign in or create an account to access the chat. Only the <strong>admin</strong> account can access <code>admin.html</code> to manage accounts, create or delete chat rooms, and delete messages.</p>
+
+      <div class="auth-tabs" role="tablist">
+        <button class="auth-tab active" id="tabLogin" type="button" role="tab" aria-selected="true">Log In</button>
+        <button class="auth-tab" id="tabSignup" type="button" role="tab" aria-selected="false">Create Account</button>
+      </div>
+
+      <div class="auth-alert hidden" id="authMessage" role="alert"></div>
+
+      <!-- Log In Form -->
+      <form id="loginForm" novalidate>
+        <div class="field">
+          <label for="loginUsername">Username</label>
+          <input type="text" id="loginUsername" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20" placeholder="Enter your username" required />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Password</label>
+          <div class="input-wrap">
+            <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Enter your password" required />
+            <button class="pw-toggle" id="loginPwToggle" type="button" aria-pressed="false">Show</button>
+          </div>
+          <div class="caps-warn hidden" id="loginCapsWarn">Caps Lock is on</div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="rememberMe" />
+          <span>Keep me logged in on this browser</span>
+        </label>
+        <button class="primary-btn" id="loginSubmitBtn" type="button">Log In</button>
+      </form>
+
+      <!-- Create Account Form -->
+      <form id="signupForm" class="hidden" novalidate>
+        <div class="field">
+          <label for="signupUsername">Choose a username</label>
+          <input type="text" id="signupUsername" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="20" placeholder="e.g. alex_01" required />
+          <div class="field-hint">3–20 characters: letters, numbers, _ or - (case-insensitive)</div>
+        </div>
+        <div class="field">
+          <label for="signupPassword">Password</label>
+          <div class="input-wrap">
+            <input type="password" id="signupPassword" autocomplete="new-password" placeholder="At least 6 characters" required />
+            <button class="pw-toggle" id="signupPwToggle" type="button" aria-pressed="false">Show</button>
+          </div>
+          <div class="caps-warn hidden" id="signupCapsWarn">Caps Lock is on</div>
+        </div>
+        <div class="field">
+          <label for="signupConfirm">Confirm password</label>
+          <div class="input-wrap">
+            <input type="password" id="signupConfirm" autocomplete="new-password" placeholder="Re-enter your password" required />
+            <button class="pw-toggle" id="signupConfirmPwToggle" type="button" aria-pressed="false">Show</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Avatar color</label>
+          <div class="swatches" id="signupSwatches"></div>
+        </div>
+        <button class="primary-btn" id="signupSubmitBtn" type="button">Create Account</button>
+      </form>
+
+      <button class="secondary-btn" id="authImportBtn" type="button">Load Backup (.json)</button>
+      <button class="secondary-btn hidden" id="retryFirebaseBtn" type="button">Retry Server Connection</button>
+
+      <div class="auth-footer" id="authFooterNote">
+        Passwords are stored as salted SHA-256 hashes. For server-enforced admin permissions, configure Firebase Auth &amp; Realtime Database in <code>shared.js</code>.
+      </div>
+    </div>
+  </section>
+
+  <input type="file" id="importInput" accept=".json,application/json" style="display:none;" />
+
+  <script src="shared.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      const SC = window.SimpleChat;
+
+      let data = SC.loadLocalData();
+      let auth = null;
+      let db = null;
+      let firebaseRef = null;
+      let firebaseReady = false;
+      let pendingSignupProfile = false;
+      let currentTheme = SC.getTheme();
+      let signupColor = SC.COLORS[0];
+      let failedAttempts = 0;
+      let lockoutUntil = 0;
+      let lockoutTimer = null;
+
+      const nextTarget = SC.getQueryParam("next");
+      const noticeParam = SC.getQueryParam("notice");
+
+      const el = {
+        authThemeBtn: document.getElementById("authThemeBtn"),
+        authModeDot: document.getElementById("authModeDot"),
+        authModeText: document.getElementById("authModeText"),
+        tabLogin: document.getElementById("tabLogin"),
+        tabSignup: document.getElementById("tabSignup"),
+        authMessage: document.getElementById("authMessage"),
+        loginForm: document.getElementById("loginForm"),
+        loginUsername: document.getElementById("loginUsername"),
+        loginPassword: document.getElementById("loginPassword"),
+        loginPwToggle: document.getElementById("loginPwToggle"),
+        loginCapsWarn: document.getElementById("loginCapsWarn"),
+        rememberMe: document.getElementById("rememberMe"),
+        loginSubmitBtn: document.getElementById("loginSubmitBtn"),
+        signupForm: document.getElementById("signupForm"),
+        signupUsername: document.getElementById("signupUsername"),
+        signupPassword: document.getElementById("signupPassword"),
+        signupPwToggle: document.getElementById("signupPwToggle"),
+        signupCapsWarn: document.getElementById("signupCapsWarn"),
+        signupConfirm: document.getElementById("signupConfirm"),
+        signupConfirmPwToggle: document.getElementById("signupConfirmPwToggle"),
+        signupSwatches: document.getElementById("signupSwatches"),
+        signupSubmitBtn: document.getElementById("signupSubmitBtn"),
+        authImportBtn: document.getElementById("authImportBtn"),
+        retryFirebaseBtn: document.getElementById("retryFirebaseBtn"),
+        authFooterNote: document.getElementById("authFooterNote"),
+        importInput: document.getElementById("importInput")
+      };
+
+      function setAuthBadge(kind, label) {
+        el.authModeDot.className = "dot" + (kind ? " " + kind : "");
+        el.authModeText.textContent = label;
+      }
+
+      function showAuthAlert(type, text) {
+        SC.showAlert(el.authMessage, type, text);
+      }
+
+      function setAuthTab(tab) {
+        const isLogin = tab !== "signup";
+        el.tabLogin.classList.toggle("active", isLogin);
+        el.tabLogin.setAttribute("aria-selected", String(isLogin));
+        el.tabSignup.classList.toggle("active", !isLogin);
+        el.tabSignup.setAttribute("aria-selected", String(!isLogin));
+        el.loginForm.classList.toggle("hidden", !isLogin);
+        el.signupForm.classList.toggle("hidden", isLogin);
+        showAuthAlert("", "");
+      }
+
+      function setAuthButtonsDisabled(disabled) {
+        el.loginSubmitBtn.disabled = disabled;
+        el.signupSubmitBtn.disabled = disabled;
+      }
+
+      function destinationForUser(user) {
+        if (nextTarget === "admin" && SC.isAdminUser(user)) {
+          return "admin.html";
+        }
+        return "index.html";
+      }
+
+      function refreshLocal() {
+        const latest = SC.readStoredData();
+        if (latest && latest.savedAt > data.savedAt) {
+          data = latest;
+        }
+        SC.ensureAdminAccount(data.users);
+      }
+
+      function startLockoutCountdown() {
+        clearInterval(lockoutTimer);
+        const tick = () => {
+          const remaining = Math.ceil((lockoutUntil - Date.now()) / 1000);
+          if (remaining <= 0) {
+            clearInterval(lockoutTimer);
+            el.loginSubmitBtn.disabled = false;
+            el.loginSubmitBtn.textContent = "Log In";
+            return;
+          }
+          el.loginSubmitBtn.disabled = true;
+          el.loginSubmitBtn.textContent = `Try again in ${remaining}s`;
+        };
+        tick();
+        lockoutTimer = setInterval(tick, 500);
+      }
+
+      function applyNoticeParam() {
+        if (!noticeParam) return;
+        const map = {
+          logged_out: ["info", "You have been logged out."],
+          removed: ["error", "Your account was removed by admin."],
+          disabled: ["error", "This account has been disabled by admin."],
+          auth_required: ["info", "Please log in to continue."]
+        };
+        if (map[noticeParam]) {
+          showAuthAlert(map[noticeParam][0], map[noticeParam][1]);
+        }
+      }
+
+      async function initFirebase() {
+        setAuthBadge("warn", "Connecting...");
+        setAuthButtonsDisabled(true);
+        el.authImportBtn.classList.add("hidden");
+        el.retryFirebaseBtn.classList.add("hidden");
+
+        try {
+          const sdk = await SC.initFirebaseSdk();
+          firebaseRef = sdk.firebase;
+          auth = sdk.auth;
+          db = sdk.db;
+          firebaseReady = true;
+
+          setAuthBadge("live", "Live Auth");
+          el.authFooterNote.textContent = "Server-enforced login via Firebase Authentication. Guests cannot read or send messages.";
+          setAuthButtonsDisabled(false);
+
+          auth.onAuthStateChanged(async (fbUser) => {
+            if (!fbUser || pendingSignupProfile) return;
+            const profile = await SC.fetchLiveUserProfile(db, fbUser);
+            if (!SC.isAdminUser(profile) && profile.disabled) {
+              await auth.signOut();
+              showAuthAlert("error", "This account has been disabled by an admin.");
+              return;
+            }
+            SC.redirect(destinationForUser(profile));
+          });
+        } catch {
+          firebaseReady = false;
+          setAuthBadge("err", "Offline");
+          setAuthButtonsDisabled(true);
+          el.retryFirebaseBtn.classList.remove("hidden");
+          showAuthAlert("error", "Could not connect to Firebase. Check your internet connection and FIREBASE_CONFIG in shared.js.");
+        }
+      }
+
+      function initLocalMode() {
+        setAuthBadge(SC.storageOk ? "" : "warn", SC.storageOk ? "Local Accounts" : "Session Only");
+        el.authImportBtn.classList.remove("hidden");
+
+        // Auto-redirect already authenticated users
+        const existing = SC.loadSavedLocalSession(data.users);
+        if (existing && !noticeParam) {
+          SC.redirect(destinationForUser(existing));
+          return;
+        }
+        applyNoticeParam();
+      }
+
+      async function handleLogin() {
+        showAuthAlert("", "");
+        const check = SC.validateUsername(el.loginUsername.value);
+        const pw = el.loginPassword.value;
+        if (!check.ok) {
+          showAuthAlert("error", check.error);
+          return;
+        }
+        if (!pw) {
+          showAuthAlert("error", "Please enter your password.");
+          return;
+        }
+
+        if (SC.hasFirebaseConfig) {
+          if (!firebaseReady || !auth) {
+            showAuthAlert("error", "Server not connected yet.");
+            return;
+          }
+          el.loginSubmitBtn.disabled = true;
+          el.loginSubmitBtn.textContent = "Logging in...";
+          try {
+            try {
+              const mode = el.rememberMe.checked
+                ? firebaseRef.auth.Auth.Persistence.LOCAL
+                : firebaseRef.auth.Auth.Persistence.SESSION;
+              await auth.setPersistence(mode);
+            } catch {
+              try { await auth.setPersistence(firebaseRef.auth.Auth.Persistence.NONE); } catch { /* ignore */ }
+            }
+            const email = `${check.key}@${SC.FIREBASE_EMAIL_DOMAIN}`;
+            const cred = await auth.signInWithEmailAndPassword(email, pw);
+            const profile = await SC.fetchLiveUserProfile(db, cred.user);
+            if (!SC.isAdminUser(profile) && profile.disabled) {
+              await auth.signOut();
+              showAuthAlert("error", "This account has been disabled by an admin.");
+              return;
+            }
+            SC.redirect(destinationForUser(profile));
+          } catch (err) {
+            showAuthAlert("error", SC.mapFirebaseAuthError(err));
+          } finally {
+            el.loginSubmitBtn.disabled = false;
+            el.loginSubmitBtn.textContent = "Log In";
+          }
+          return;
+        }
+
+        // Local Mode login
+        refreshLocal();
+        if (Date.now() < lockoutUntil) {
+          startLockoutCountdown();
+          return;
+        }
+
+        const rec = Object.prototype.hasOwnProperty.call(data.users, check.key) ? data.users[check.key] : null;
+        const salt = rec ? String(rec.salt).trim().toLowerCase() : "0000000000000000";
+        const expectedHash = rec ? String(rec.hash).trim().toLowerCase() : "";
+        const iterations = rec ? Math.max(1, Math.min(20000, Number(rec.iterations) || SC.HASH_ITERATIONS)) : SC.HASH_ITERATIONS;
+        const computed = SC.hashPassword(pw, salt, iterations);
+        const valid = Boolean(rec && SC.constantTimeEqual(computed, expectedHash));
+
+        if (!valid) {
+          failedAttempts++;
+          if (failedAttempts >= SC.MAX_FAILED_ATTEMPTS) {
+            lockoutUntil = Date.now() + SC.LOCKOUT_MS;
+            failedAttempts = 0;
+            showAuthAlert("error", "Too many wrong attempts. Please wait 10 seconds.");
+            startLockoutCountdown();
+          } else {
+            const spaceHint = pw !== pw.trim() ? " Note: your password starts or ends with a space." : "";
+            showAuthAlert("error", "Invalid username or password." + spaceHint);
+          }
+          return;
+        }
+
+        if (check.key !== SC.ADMIN_USERNAME_KEY && rec.disabled) {
+          showAuthAlert("error", "This account has been disabled by the admin.");
+          return;
+        }
+
+        failedAttempts = 0;
+        clearInterval(lockoutTimer);
+        SC.saveSession(check.key, el.rememberMe.checked);
+        const sessionUser = SC.toSessionUser(check.key, rec);
+        SC.redirect(destinationForUser(sessionUser));
+      }
+
+      async function handleSignup() {
+        showAuthAlert("", "");
+        const check = SC.validateUsername(el.signupUsername.value);
+        const pw = el.signupPassword.value;
+        const confirmPw = el.signupConfirm.value;
+
+        if (!check.ok) {
+          showAuthAlert("error", check.error);
+          return;
+        }
+        if (check.key === SC.ADMIN_USERNAME_KEY) {
+          showAuthAlert("error", "The username 'admin' is reserved.");
+          return;
+        }
+        if (pw.length < 6) {
+          showAuthAlert("error", "Password must be at least 6 characters.");
+          return;
+        }
+        if (pw !== confirmPw) {
+          showAuthAlert("error", "Passwords do not match.");
+          return;
+        }
+
+        if (SC.hasFirebaseConfig) {
+          if (!firebaseReady || !auth || !db) {
+            showAuthAlert("error", "Server not connected yet.");
+            return;
+          }
+          el.signupSubmitBtn.disabled = true;
+          el.signupSubmitBtn.textContent = "Creating account...";
+          pendingSignupProfile = true;
+          try {
+            try {
+              const mode = el.rememberMe.checked
+                ? firebaseRef.auth.Auth.Persistence.LOCAL
+                : firebaseRef.auth.Auth.Persistence.SESSION;
+              await auth.setPersistence(mode);
+            } catch {
+              try { await auth.setPersistence(firebaseRef.auth.Auth.Persistence.NONE); } catch { /* ignore */ }
+            }
+            const email = `${check.key}@${SC.FIREBASE_EMAIL_DOMAIN}`;
+            const cred = await auth.createUserWithEmailAndPassword(email, pw);
+            try { await cred.user.updateProfile({ displayName: check.display }); } catch { /* ignore */ }
+            try {
+              await db.ref("users/" + cred.user.uid).set({
+                username: check.display,
+                color: signupColor,
+                role: "user",
+                disabled: false,
+                muted: false,
+                allowedRooms: null,
+                createdAt: firebaseRef.database.ServerValue.TIMESTAMP
+              });
+            } catch { /* profile write blocked by DB rules */ }
+            pendingSignupProfile = false;
+            SC.redirect("index.html");
+          } catch (err) {
+            pendingSignupProfile = false;
+            showAuthAlert("error", SC.mapFirebaseAuthError(err));
+          } finally {
+            el.signupSubmitBtn.disabled = false;
+            el.signupSubmitBtn.textContent = "Create Account";
+          }
+          return;
+        }
+
+        // Local Mode Account Creation
+        refreshLocal();
+        if (Object.prototype.hasOwnProperty.call(data.users, check.key)) {
+          showAuthAlert("error", "That username is already taken.");
+          return;
+        }
+
+        const now = Date.now();
+        const salt = SC.randomHex(16);
+        const rec = {
+          id: "u-" + SC.randomHex(6),
+          username: check.display,
+          color: SC.safeColor(signupColor),
+          salt,
+          hash: SC.hashPassword(pw, salt, SC.HASH_ITERATIONS),
+          iterations: SC.HASH_ITERATIONS,
+          role: "user",
+          disabled: false,
+          muted: false,
+          allowedRooms: null,
+          createdAt: now,
+          updatedAt: now
+        };
+        data.users[check.key] = rec;
+        const saved = SC.saveLocalData(data.users, data.rooms, data.messages);
+        data.savedAt = saved.savedAt;
+        const ch = SC.createChannel();
+        ch.post({ type: "sync" });
+        ch.close();
+
+        SC.saveSession(check.key, el.rememberMe.checked);
+        SC.redirect("index.html");
+      }
+
+      // Wire controls
+      currentTheme = SC.applyTheme(currentTheme, [el.authThemeBtn]);
+      el.authThemeBtn.addEventListener("click", () => {
+        currentTheme = SC.applyTheme(currentTheme === "dark" ? "light" : "dark", [el.authThemeBtn]);
+      });
+
+      SC.renderColorSwatches(el.signupSwatches, signupColor, (hex) => { signupColor = hex; });
+      SC.wirePwToggle(el.loginPwToggle, el.loginPassword);
+      SC.wirePwToggle(el.signupPwToggle, el.signupPassword);
+      SC.wirePwToggle(el.signupConfirmPwToggle, el.signupConfirm);
+      SC.wireCapsWarning(el.loginPassword, el.loginCapsWarn);
+      SC.wireCapsWarning(el.signupPassword, el.signupCapsWarn);
+
+      el.tabLogin.addEventListener("click", () => setAuthTab("login"));
+      el.tabSignup.addEventListener("click", () => setAuthTab("signup"));
+      el.retryFirebaseBtn.addEventListener("click", () => initFirebase());
+
+      el.loginSubmitBtn.addEventListener("click", handleLogin);
+      el.loginForm.addEventListener("submit", (e) => { e.preventDefault(); handleLogin(); });
+      SC.wireEnterSubmit([el.loginUsername, el.loginPassword], handleLogin);
+
+      el.signupSubmitBtn.addEventListener("click", handleSignup);
+      el.signupForm.addEventListener("submit", (e) => { e.preventDefault(); handleSignup(); });
+      SC.wireEnterSubmit([el.signupUsername, el.signupPassword, el.signupConfirm], handleSignup);
+
+      el.authImportBtn.addEventListener("click", () => {
+        if (SC.hasFirebaseConfig) return;
+        el.importInput.value = "";
+        el.importInput.click();
+      });
+
+      el.importInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const incoming = JSON.parse(String(reader.result || "{}"));
+            const result = SC.mergeImportedIntoLocal(data, incoming);
+            data = result.data;
+            const ch = SC.createChannel();
+            ch.post({ type: "sync" });
+            ch.close();
+            const acctSummary = result.updatedUsers
+              ? `${result.addedUsers} new account(s), ${result.updatedUsers} updated`
+              : `${result.addedUsers} new account(s)`;
+            setAuthTab("login");
+            showAuthAlert("info", `Loaded ${acctSummary} and ${result.addedMsgs} message(s). You can log in now.`);
+          } catch {
+            showAuthAlert("error", "Invalid .json backup file.");
+          }
+        };
+        reader.onerror = () => showAuthAlert("error", "Could not read backup file.");
+        reader.readAsText(file);
+      });
+
+      // Boot
+      if (SC.hasFirebaseConfig) {
+        applyNoticeParam();
+        initFirebase();
+      } else {
+        initLocalMode();
+      }
+    })();
+  </script>
+</body>
+</html>

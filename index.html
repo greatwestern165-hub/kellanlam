@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simple Chat</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Hidden until authentication is confirmed; otherwise redirects to login.html -->
+  <div class="app hidden" id="app">
+    <div class="backdrop" id="backdrop"></div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <h1>Simple Chat</h1>
+        <button class="icon-btn mobile-only" id="closeSidebar" type="button" aria-label="Close rooms">✕</button>
+      </div>
+
+      <div class="rooms-wrap">
+        <div class="section-label">Chats</div>
+        <div class="room-list" id="roomList"></div>
+
+        <!-- Admin-only Create Room control -->
+        <div id="addRoomSection" class="hidden">
+          <div class="section-label">Create Chat (Admin)</div>
+          <form class="add-room-form" id="addRoomForm" novalidate>
+            <input type="text" id="newRoomInput" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="24" placeholder="e.g. study-group" />
+            <button type="button" id="addRoomBtn" aria-label="Create chat room">+</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="profile-bar">
+        <div class="avatar" id="myAvatar">?</div>
+        <div class="profile-info">
+          <div class="profile-name-row">
+            <div class="profile-name" id="myNameLabel"></div>
+            <span class="role-pill admin hidden" id="myRoleBadge">Admin</span>
+          </div>
+          <div class="profile-actions">
+            <a class="link-btn hidden" id="sidebarAdminLink" href="admin.html">Admin</a>
+            <button class="link-btn" id="accountBtn" type="button">Account</button>
+            <button class="link-btn danger" id="logoutBtn" type="button">Log out</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="header">
+        <div class="header-left">
+          <button class="icon-btn mobile-only" id="openSidebar" type="button" aria-label="Open rooms">☰</button>
+          <div class="header-title" id="roomTitle"># general</div>
+          <span class="badge" id="statusBadge">
+            <span class="dot" id="statusDot"></span>
+            <span id="statusText">Saved Locally</span>
+          </span>
+        </div>
+        <div class="header-actions">
+          <a class="icon-btn accent hidden" id="adminLink" href="admin.html" title="Open Admin Panel">
+            🛡️ <span class="btn-label">Admin</span>
+          </a>
+          <button class="icon-btn" id="saveMenuBtn" type="button" title="Save or export messages" aria-expanded="false">
+            💾 <span class="btn-label" id="saveMenuBtnLabel">Save</span>
+          </button>
+          <button class="icon-btn" id="themeBtn" type="button" title="Toggle theme">🌙</button>
+          <button class="icon-btn danger" id="headerLogoutBtn" type="button" title="Log out">
+            🚪 <span class="btn-label">Log out</span>
+          </button>
+
+          <div class="menu-popover" id="saveMenu" role="menu">
+            <a class="menu-item hidden" id="menuAdminLink" href="admin.html" role="menuitem">🛡️ Open Admin Panel</a>
+            <button class="menu-item" id="saveJsonBtn" type="button" role="menuitem">📦 Save Backup (.json)</button>
+            <button class="menu-item" id="loadJsonBtn" type="button" role="menuitem">📂 Load Backup (.json)</button>
+            <button class="menu-item" id="exportTxtBtn" type="button" role="menuitem">⬇ Download Log (.txt)</button>
+            <div class="menu-divider" id="clearMenuDivider"></div>
+            <button class="menu-item danger" id="clearRoomBtn" type="button" role="menuitem">🗑 Clear Current Room</button>
+            <div class="menu-note" id="saveMenuNote">Accounts and messages auto-save locally.</div>
+          </div>
+        </div>
+      </header>
+
+      <section class="messages" id="messages" aria-live="polite"></section>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+      <div class="composer-wrap">
+        <div class="emoji-popover" id="emojiPopover"></div>
+        <form class="composer" id="chatForm" novalidate>
+          <button class="icon-btn" id="emojiToggle" type="button" title="Insert emoji" style="height:42px;">😊</button>
+          <textarea id="msgInput" rows="1" maxlength="500" placeholder="Type a message..."></textarea>
+          <button class="send-btn" id="sendMsgBtn" type="button">Send</button>
+        </form>
+        <div class="composer-hint">
+          <span id="composerStatusHint">Enter to send · Shift+Enter for new line</span>
+          <span id="charCount">0/500</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Account Settings Modal -->
+    <div class="overlay hidden" id="accountOverlay">
+      <form class="modal" id="accountForm" novalidate>
+        <div class="modal-head">
+          <h2>Account Settings</h2>
+          <button class="icon-btn" id="closeAccountBtn" type="button" aria-label="Close settings">✕</button>
+        </div>
+        <p style="font-size:0.84rem;color:var(--muted);margin-bottom:14px;">Signed in as <strong id="accountUserLabel"></strong> <span class="role-pill admin hidden" id="accountRoleBadge">Admin</span></p>
+
+        <div class="auth-alert hidden" id="accountMsg" role="alert"></div>
+
+        <div class="field">
+          <label>Avatar color</label>
+          <div class="swatches" id="accountSwatches"></div>
+        </div>
+
+        <div class="modal-divider"></div>
+
+        <div class="field">
+          <label for="currPassword">Current password (to change password)</label>
+          <input type="password" id="currPassword" autocomplete="current-password" placeholder="Leave blank to keep password" />
+        </div>
+        <div class="field">
+          <label for="newPassword">New password</label>
+          <input type="password" id="newPassword" autocomplete="new-password" placeholder="At least 6 characters" />
+          <div class="caps-warn hidden" id="accountCapsWarn">Caps Lock is on</div>
+        </div>
+        <div class="field">
+          <label for="confirmNewPassword">Confirm new password</label>
+          <input type="password" id="confirmNewPassword" autocomplete="new-password" placeholder="Re-enter new password" />
+        </div>
+
+        <button class="primary-btn" id="saveAccountBtn" type="button">Save Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <input type="file" id="importInput" accept=".json,application/json" style="display:none;" />
+
+  <script src="shared.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      const SC = window.SimpleChat;
+
+      const initialData = SC.loadLocalData();
+      let localUsers = initialData.users;
+      let demoStore = initialData.messages;
+
+      const state = {
+        theme: SC.getTheme(),
+        rooms: [...initialData.rooms],
+        currentRoom: "",
+        currentUser: null,
+        liveMode: false,
+        accountColor: SC.COLORS[0],
+        lastSentAt: 0,
+        lastSavedAt: initialData.savedAt || 0,
+        messagesLog: []
+      };
+
+      const seenIds = new Set();
+      let firebaseRef = null;
+      let auth = null;
+      let db = null;
+      let activeRef = null;
+      let roomsListRef = null;
+      let connectedRef = null;
+      let channel = null;
+      let toastTimer = null;
+      let clearArmTimer = null;
+      let roomArmState = { room: "", timer: null };
+
+      const requestedRoom = SC.sanitizeRoom(SC.getQueryParam("room"));
+      const noticeParam = SC.getQueryParam("notice");
+
+      const el = {
+        app: document.getElementById("app"),
+        sidebar: document.getElementById("sidebar"),
+        backdrop: document.getElementById("backdrop"),
+        roomList: document.getElementById("roomList"),
+        addRoomSection: document.getElementById("addRoomSection"),
+        addRoomForm: document.getElementById("addRoomForm"),
+        newRoomInput: document.getElementById("newRoomInput"),
+        addRoomBtn: document.getElementById("addRoomBtn"),
+        myAvatar: document.getElementById("myAvatar"),
+        myNameLabel: document.getElementById("myNameLabel"),
+        myRoleBadge: document.getElementById("myRoleBadge"),
+        sidebarAdminLink: document.getElementById("sidebarAdminLink"),
+        accountBtn: document.getElementById("accountBtn"),
+        logoutBtn: document.getElementById("logoutBtn"),
+        roomTitle: document.getElementById("roomTitle"),
+        statusDot: document.getElementById("statusDot"),
+        statusText: document.getElementById("statusText"),
+        adminLink: document.getElementById("adminLink"),
+        menuAdminLink: document.getElementById("menuAdminLink"),
+        saveMenuBtn: document.getElementById("saveMenuBtn"),
+        saveMenuBtnLabel: document.getElementById("saveMenuBtnLabel"),
+        saveMenu: document.getElementById("saveMenu"),
+        saveJsonBtn: document.getElementById("saveJsonBtn"),
+        loadJsonBtn: document.getElementById("loadJsonBtn"),
+        exportTxtBtn: document.getElementById("exportTxtBtn"),
+        clearMenuDivider: document.getElementById("clearMenuDivider"),
+        clearRoomBtn: document.getElementById("clearRoomBtn"),
+        saveMenuNote: document.getElementById("saveMenuNote"),
+        themeBtn: document.getElementById("themeBtn"),
+        headerLogoutBtn: document.getElementById("headerLogoutBtn"),
+        importInput: document.getElementById("importInput"),
+        messages: document.getElementById("messages"),
+        toast: document.getElementById("toast"),
+        emojiPopover: document.getElementById("emojiPopover"),
+        emojiToggle: document.getElementById("emojiToggle"),
+        chatForm: document.getElementById("chatForm"),
+        msgInput: document.getElementById("msgInput"),
+        sendMsgBtn: document.getElementById("sendMsgBtn"),
+        composerStatusHint: document.getElementById("composerStatusHint"),
+        charCount: document.getElementById("charCount"),
+
+        accountOverlay: document.getElementById("accountOverlay"),
+        accountForm: document.getElementById("accountForm"),
+        closeAccountBtn: document.getElementById("closeAccountBtn"),
+        accountUserLabel: document.getElementById("accountUserLabel"),
+        accountRoleBadge: document.getElementById("accountRoleBadge"),
+        accountSwatches: document.getElementById("accountSwatches"),
+        currPassword: document.getElementById("currPassword"),
+        newPassword: document.getElementById("newPassword"),
+        accountCapsWarn: document.getElementById("accountCapsWarn"),
+        confirmNewPassword: document.getElementById("confirmNewPassword"),
+        accountMsg: document.getElementById("accountMsg"),
+        saveAccountBtn: document.getElementById("saveAccountBtn")
+      };
+
+      function isAuthenticated() {
+        return Boolean(state.currentUser && state.currentUser.id && state.currentUser.username);
+      }
+
+      function isAdmin() {
+        return isAuthenticated() && SC.isAdminUser(state.currentUser);
+      }
+
+      function setStatus(kind, label) {
+        el.statusDot.className = "dot" + (kind ? " " + kind : "");
+        el.statusText.textContent = label;
+      }
+
+      function showToast(text) {
+        el.toast.textContent = text;
+        el.toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.toast.classList.remove("show"), 2600);
+      }
+
+      function refreshLocalFromStorageIfNewer() {
+        if (state.liveMode) return;
+        const latest = SC.readStoredData();
+        if (latest && latest.savedAt > state.lastSavedAt) {
+          localUsers = SC.ensureAdminAccount(latest.users);
+          state.rooms = latest.rooms;
+          demoStore = latest.messages;
+          state.lastSavedAt = latest.savedAt;
+        } else {
+          SC.ensureAdminAccount(localUsers);
+        }
+      }
+
+      function persistLocalState() {
+        if (state.liveMode) return true;
+        const res = SC.saveLocalData(localUsers, state.rooms, demoStore);
+        state.lastSavedAt = res.savedAt;
+        if (!res.ok && SC.storageOk) {
+          showToast("Browser storage is full—export a backup or clear old messages.");
+        }
+        return res.ok;
+      }
+
+      function renderProfile() {
+        if (!isAuthenticated()) return;
+        el.myAvatar.style.background = SC.safeColor(state.currentUser.color);
+        el.myAvatar.textContent = SC.initials(state.currentUser.username);
+        el.myNameLabel.textContent = state.currentUser.username;
+        el.myRoleBadge.classList.toggle("hidden", !isAdmin());
+      }
+
+      function updateMenuAvailability() {
+        const adm = isAdmin();
+        const hasRoom = Boolean(state.currentRoom);
+        el.menuAdminLink.classList.toggle("hidden", !adm);
+        el.saveJsonBtn.classList.toggle("hidden", !adm);
+        el.loadJsonBtn.classList.toggle("hidden", !adm);
+        el.clearMenuDivider.classList.toggle("hidden", !adm);
+        el.clearRoomBtn.classList.toggle("hidden", !adm);
+
+        el.saveJsonBtn.disabled = !adm;
+        el.loadJsonBtn.disabled = !adm || state.liveMode;
+        el.clearRoomBtn.disabled = !adm || !hasRoom;
+        el.exportTxtBtn.disabled = !hasRoom;
+
+        if (!adm) {
+          el.saveMenuNote.textContent = "Standard user: only admin can load backups, manage accounts, or clear/delete chats.";
+        } else if (state.liveMode) {
+          el.saveMenuNote.textContent = "Live Mode saves accounts & messages in Firebase. Open Admin Panel for full management.";
+        } else if (SC.storageOk) {
+          el.saveMenuNote.textContent = "Auto-saved in browser. Use Admin Panel (admin.html) for full user & message control.";
+        } else {
+          el.saveMenuNote.textContent = "Browser storage is blocked here. Download a Backup (.json) before leaving.";
+        }
+      }
+
+      function updateComposerState() {
+        if (!isAuthenticated()) return;
+        const hasRoom = Boolean(state.currentRoom && SC.userCanAccessRoom(state.currentUser, state.currentRoom, state.rooms));
+        const muted = !isAdmin() && Boolean(state.currentUser.muted);
+        const disabled = !hasRoom || muted;
+
+        el.msgInput.disabled = disabled;
+        el.sendMsgBtn.disabled = disabled;
+        el.emojiToggle.disabled = disabled;
+
+        if (!hasRoom) {
+          el.msgInput.placeholder = isAdmin() ? "Create a chat room to start messaging..." : "No chat rooms available.";
+          el.composerStatusHint.textContent = isAdmin() ? "Create a chat room first." : "Ask admin for chat room access.";
+        } else if (muted) {
+          el.msgInput.placeholder = "Your account is muted by admin (read-only).";
+          el.composerStatusHint.textContent = "Read-only account";
+        } else {
+          el.msgInput.placeholder = "Type a message...";
+          el.composerStatusHint.textContent = "Enter to send · Shift+Enter for new line";
+        }
+      }
+
+      function updateRoleUI() {
+        const adm = isAdmin();
+        el.addRoomSection.classList.toggle("hidden", !adm);
+        el.adminLink.classList.toggle("hidden", !adm);
+        el.sidebarAdminLink.classList.toggle("hidden", !adm);
+        el.myRoleBadge.classList.toggle("hidden", !adm);
+        el.accountRoleBadge.classList.toggle("hidden", !adm);
+        el.saveMenuBtnLabel.textContent = adm ? "Save" : "Export";
+        updateComposerState();
+        updateMenuAvailability();
+      }
+
+      function unlockApp(userObj) {
+        state.currentUser = userObj;
+        el.app.classList.remove("hidden");
+        renderProfile();
+        updateRoleUI();
+
+        const visible = SC.getVisibleRoomsForUser(userObj, state.rooms);
+        if (requestedRoom && visible.includes(requestedRoom)) {
+          state.currentRoom = requestedRoom;
+        } else if (!state.currentRoom || !visible.includes(state.currentRoom)) {
+          state.currentRoom = visible[0] || "";
+        }
+
+        if (state.currentRoom) {
+          switchRoom(state.currentRoom);
+        } else {
+          renderEmptyRoomView();
+        }
+
+        if (noticeParam === "admin_only") {
+          showToast("Admin access required to open admin.html.");
+        }
+        if (requestedRoom || noticeParam) {
+          SC.clearQueryParams();
+        }
+        if (!el.msgInput.disabled) el.msgInput.focus();
+      }
+
+      function renderEmptyRoomView() {
+        state.currentRoom = "";
+        el.roomTitle.textContent = "No chats";
+        el.messages.innerHTML = "";
+        seenIds.clear();
+        state.messagesLog = [];
+        renderRooms();
+        updateComposerState();
+        updateMenuAvailability();
+        appendSystem(
+          isAdmin()
+            ? "No chat rooms yet. Create one using the sidebar or the Admin Panel."
+            : "No chat rooms are currently assigned to your account."
+        );
+      }
+
+      function resetRoomDeleteArm() {
+        clearTimeout(roomArmState.timer);
+        roomArmState = { room: "", timer: null };
+      }
+
+      function renderRooms() {
+        if (!isAuthenticated()) return;
+        const adm = isAdmin();
+        const visibleRooms = SC.getVisibleRoomsForUser(state.currentUser, state.rooms);
+        el.roomList.innerHTML = "";
+
+        if (!visibleRooms.length) {
+          const empty = document.createElement("div");
+          empty.className = "room-empty";
+          empty.textContent = adm ? "No chat rooms yet." : "No rooms assigned.";
+          el.roomList.appendChild(empty);
+          return;
+        }
+
+        visibleRooms.forEach((room) => {
+          const item = document.createElement("div");
+          item.className = "room-item" + (room === state.currentRoom ? " active" : "");
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "room-btn";
+
+          const hash = document.createElement("span");
+          hash.className = "hash";
+          hash.textContent = "#";
+
+          const label = document.createElement("span");
+          label.className = "room-name";
+          label.textContent = room;
+
+          btn.append(hash, label);
+
+          if (!state.liveMode) {
+            const count = document.createElement("span");
+            count.className = "count";
+            count.textContent = (demoStore[room] || []).length;
+            btn.appendChild(count);
+          }
+
+          btn.addEventListener("click", () => {
+            switchRoom(room);
+            closeSidebar();
+          });
+          item.appendChild(btn);
+
+          if (adm) {
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "room-del" + (roomArmState.room === room ? " armed" : "");
+            delBtn.title = "Delete #" + room;
+            delBtn.setAttribute("aria-label", "Delete chat room " + room);
+            delBtn.textContent = roomArmState.room === room ? "Del?" : "×";
+            delBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              if (roomArmState.room !== room) {
+                resetRoomDeleteArm();
+                roomArmState.room = room;
+                roomArmState.timer = setTimeout(() => {
+                  resetRoomDeleteArm();
+                  renderRooms();
+                }, 4000);
+                renderRooms();
+                return;
+              }
+              resetRoomDeleteArm();
+              deleteRoom(room);
+            });
+            item.appendChild(delBtn);
+          }
+
+          el.roomList.appendChild(item);
+        });
+      }
+
+      function appendSystem(text) {
+        const div = document.createElement("div");
+        div.className = "system-msg";
+        div.textContent = text;
+        el.messages.appendChild(div);
+        el.messages.scrollTop = el.messages.scrollHeight;
+      }
+
+      async function createRoom(rawRoom) {
+        if (!isAdmin()) {
+          showToast("Only admin can create chat rooms.");
+          return false;
+        }
+        const room = SC.sanitizeRoom(rawRoom);
+        if (!room) {
+          showToast("Enter a valid room name (letters, numbers, _ or -).");
+          return false;
+        }
+        if (state.rooms.length >= SC.MAX_ROOMS && !state.rooms.includes(room)) {
+          showToast("Maximum room limit reached.");
+          return false;
+        }
+        if (state.rooms.includes(room)) {
+          switchRoom(room);
+          return true;
+        }
+
+        if (state.liveMode && db && firebaseRef) {
+          try {
+            await db.ref("rooms/" + room + "/meta").set({
+              createdBy: state.currentUser.id,
+              createdAt: firebaseRef.database.ServerValue.TIMESTAMP
+            });
+            state.rooms.push(room);
+            switchRoom(room);
+            showToast("Created chat #" + room);
+            return true;
+          } catch {
+            showToast("Failed to create room (check DB rules).");
+            return false;
+          }
+        }
+
+        refreshLocalFromStorageIfNewer();
+        if (!state.rooms.includes(room)) state.rooms.push(room);
+        if (!demoStore[room]) {
+          demoStore[room] = [{
+            id: "init-" + room + "-" + SC.randomHex(3),
+            sid: "system-bot",
+            user: "Host",
+            color: "#6366f1",
+            text: "Created chat #" + room + ".",
+            ts: Date.now()
+          }];
+        }
+        persistLocalState();
+        if (channel) channel.post({ type: "room", room });
+        switchRoom(room);
+        showToast("Created chat #" + room);
+        return true;
+      }
+
+      async function deleteRoom(rawRoom) {
+        if (!isAdmin()) {
+          showToast("Only admin can delete chat rooms.");
+          return false;
+        }
+        const room = SC.sanitizeRoom(rawRoom);
+        if (!room || !state.rooms.includes(room)) return false;
+
+        if (state.liveMode && db) {
+          try {
+            await db.ref("rooms/" + room).remove();
+            state.rooms = state.rooms.filter((r) => r !== room);
+            if (state.currentRoom === room) {
+              const next = state.rooms[0] || "";
+              if (next) switchRoom(next);
+              else renderEmptyRoomView();
+            } else {
+              renderRooms();
+            }
+            showToast("Deleted chat #" + room);
+            return true;
+          } catch {
+            showToast("Failed to delete room (check DB rules).");
+            return false;
+          }
+        }
+
+        refreshLocalFromStorageIfNewer();
+        state.rooms = state.rooms.filter((r) => r !== room);
+        delete demoStore[room];
+        Object.keys(localUsers).forEach((k) => {
+          const u = localUsers[k];
+          if (k !== SC.ADMIN_USERNAME_KEY && Array.isArray(u.allowedRooms)) {
+            u.allowedRooms = u.allowedRooms.filter((r) => r !== room);
+            u.updatedAt = Date.now();
+          }
+        });
+        persistLocalState();
+        if (channel) {
+          channel.post({ type: "room-delete", room });
+          channel.post({ type: "sync" });
+        }
+        if (state.currentRoom === room) {
+          const next = state.rooms[0] || "";
+          if (next) switchRoom(next);
+          else renderEmptyRoomView();
+        } else {
+          renderRooms();
+        }
+        showToast("Deleted chat #" + room);
+        return true;
+      }
+
+      async function clearRoomMessages(rawRoom) {
+        if (!isAdmin()) {
+          showToast("Only admin can clear chat rooms.");
+          return false;
+        }
+        const room = SC.sanitizeRoom(rawRoom);
+        if (!room || !state.rooms.includes(room)) return false;
+
+        if (state.liveMode && db) {
+          try {
+            await db.ref("rooms/" + room + "/messages").remove();
+            if (state.currentRoom === room) switchRoom(room);
+            showToast("Cleared #" + room);
+            return true;
+          } catch {
+            showToast("Failed to clear room (check DB rules).");
+            return false;
+          }
+        }
+
+        refreshLocalFromStorageIfNewer();
+        demoStore[room] = [];
+        persistLocalState();
+        if (channel) channel.post({ type: "clear-room", room });
+        if (state.currentRoom === room) switchRoom(room);
+        else renderRooms();
+        showToast("Cleared #" + room);
+        return true;
+      }
+
+      async function removeMessage(room, id, userInitiated = true) {
+        if (!isAuthenticated() || !room || !id) return false;
+        if (userInitiated && !isAdmin()) {
+          showToast("Only admin can delete messages.");
+          return false;
+        }
+
+        if (state.liveMode && db && userInitiated) {
+          try {
+            await db.ref("rooms/" + room + "/messages/" + id).remove();
+            removeMessageFromDOM(room, id);
+            showToast("Message deleted");
+            return true;
+          } catch {
+            showToast("Failed to delete message (check DB rules).");
+            return false;
+          }
+        }
+
+        if (!demoStore[room]) return false;
+        if (userInitiated) refreshLocalFromStorageIfNewer();
+        if (!demoStore[room]) return false;
+        demoStore[room] = demoStore[room].filter((m) => m.id !== id);
+        if (userInitiated) persistLocalState();
+        removeMessageFromDOM(room, id);
+        renderRooms();
+        if (userInitiated && channel) channel.post({ type: "delete", room, id });
+        return true;
+      }
+
+      function removeMessageFromDOM(room, id) {
+        if (room !== state.currentRoom) return;
+        seenIds.delete(id);
+        state.messagesLog = state.messagesLog.filter((m) => m.id !== id);
+        Array.from(el.messages.children).forEach((node) => {
+          if (node.dataset && node.dataset.msgId === id) node.remove();
+        });
+      }
+
+      function renderMessage(msg, forceScroll = false) {
+        if (!isAuthenticated()) return;
+        const nearBottom = el.messages.scrollHeight - el.messages.scrollTop - el.messages.clientHeight < 100;
+        const adm = isAdmin();
+
+        const row = document.createElement("div");
+        const isSelf = msg.sid === state.currentUser.id || msg.uid === state.currentUser.id;
+        row.className = "msg-row" + (isSelf ? " self" : "");
+        if (msg.id) row.dataset.msgId = msg.id;
+
+        const avatar = document.createElement("div");
+        avatar.className = "avatar";
+        avatar.style.background = SC.safeColor(msg.color);
+        avatar.textContent = SC.initials(msg.user);
+
+        const body = document.createElement("div");
+        body.className = "msg-body";
+
+        const meta = document.createElement("div");
+        meta.className = "msg-meta";
+
+        const author = document.createElement("span");
+        author.className = "msg-author";
+        author.textContent = isSelf ? "You (" + msg.user + ")" : msg.user;
+        meta.appendChild(author);
+
+        if (String(msg.user || "").toLowerCase() === SC.ADMIN_USERNAME_KEY) {
+          const pill = document.createElement("span");
+          pill.className = "role-pill admin";
+          pill.textContent = "Admin";
+          meta.appendChild(pill);
+        }
+
+        const formattedTime = SC.formatTime(msg.ts);
+        if (formattedTime) {
+          const time = document.createElement("span");
+          time.textContent = formattedTime;
+          meta.appendChild(time);
+        }
+
+        if (adm && msg.id) {
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "msg-del";
+          del.title = "Delete message (Admin)";
+          del.setAttribute("aria-label", "Delete message");
+          del.textContent = "×";
+          del.addEventListener("click", () => {
+            removeMessage(state.currentRoom, msg.id, true);
+            showToast("Message deleted");
+          });
+          meta.appendChild(del);
+        }
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        bubble.textContent = msg.text;
+
+        body.append(meta, bubble);
+        row.append(avatar, body);
+        el.messages.appendChild(row);
+
+        state.messagesLog.push(msg);
+
+        if (nearBottom || forceScroll || isSelf) {
+          el.messages.scrollTop = el.messages.scrollHeight;
+        }
+      }
+
+      function resetClearArm() {
+        clearTimeout(clearArmTimer);
+        el.clearRoomBtn.classList.remove("armed");
+        el.clearRoomBtn.textContent = "🗑 Clear Current Room";
+      }
+
+      function switchRoom(rawRoom) {
+        if (!isAuthenticated()) return;
+        const room = SC.sanitizeRoom(rawRoom);
+        if (!room) return;
+
+        if (!state.rooms.includes(room)) {
+          showToast(isAdmin() ? "Room does not exist." : "Only admin can create chat rooms.");
+          return;
+        }
+        if (!SC.userCanAccessRoom(state.currentUser, room, state.rooms)) {
+          showToast("You do not have access to #" + room + ".");
+          const visible = SC.getVisibleRoomsForUser(state.currentUser, state.rooms);
+          if (visible.length) switchRoom(visible[0]);
+          else renderEmptyRoomView();
+          return;
+        }
+
+        resetClearArm();
+        state.currentRoom = room;
+        el.roomTitle.textContent = "# " + room;
+
+        if (activeRef) { activeRef.off(); activeRef = null; }
+        el.messages.innerHTML = "";
+        seenIds.clear();
+        state.messagesLog = [];
+        updateComposerState();
+        updateMenuAvailability();
+
+        if (state.liveMode && db) {
+          renderRooms();
+          appendSystem("Joined live chat #" + room);
+          activeRef = db.ref("rooms/" + room + "/messages").limitToLast(100);
+          activeRef.on("child_added", (snap) => {
+            if (!isAuthenticated()) return;
+            const val = snap.val();
+            if (!val || typeof val.text !== "string" || seenIds.has(snap.key)) return;
+            seenIds.add(snap.key);
+            renderMessage({ ...val, id: snap.key, sid: val.uid });
+          }, (err) => {
+            appendSystem("Access denied or connection error: " + (err && err.message ? err.message : "check database rules"));
+          });
+          activeRef.on("child_removed", (snap) => {
+            removeMessageFromDOM(room, snap.key);
+          });
+        } else {
+          if (!demoStore[room]) demoStore[room] = [];
+          renderRooms();
+          demoStore[room].forEach((m) => {
+            seenIds.add(m.id);
+            renderMessage(m);
+          });
+          if (!demoStore[room].length) {
+            appendSystem("No messages in #" + room + " yet.");
+          }
+        }
+      }
+
+      function sendMessage(rawText) {
+        if (!isAuthenticated() || !state.currentRoom) return;
+        if (!isAdmin() && state.currentUser.muted) {
+          showToast("Your account is muted by admin.");
+          return;
+        }
+        if (!SC.userCanAccessRoom(state.currentUser, state.currentRoom, state.rooms)) {
+          showToast("You do not have access to this room.");
+          return;
+        }
+        const text = rawText.trim();
+        if (!text) return;
+
+        const now = Date.now();
+        if (now - state.lastSentAt < 300) return;
+        state.lastSentAt = now;
+
+        if (state.liveMode && db && firebaseRef) {
+          db.ref("rooms/" + state.currentRoom + "/messages").push({
+            uid: state.currentUser.id,
+            user: state.currentUser.username,
+            role: isAdmin() ? "admin" : "user",
+            color: state.currentUser.color,
+            text: text.slice(0, 500),
+            ts: firebaseRef.database.ServerValue.TIMESTAMP
+          });
+        } else {
+          refreshLocalFromStorageIfNewer();
+          if (!state.rooms.includes(state.currentRoom)) {
+            showToast("That chat room was deleted.");
+            const visible = SC.getVisibleRoomsForUser(state.currentUser, state.rooms);
+            if (visible.length) switchRoom(visible[0]);
+            else renderEmptyRoomView();
+            return;
+          }
+          const msg = {
+            id: now + "-" + SC.randomHex(4),
+            sid: state.currentUser.id,
+            user: state.currentUser.username,
+            role: isAdmin() ? "admin" : "user",
+            color: state.currentUser.color,
+            text: text.slice(0, 500),
+            ts: now
+          };
+          if (!demoStore[state.currentRoom]) demoStore[state.currentRoom] = [];
+          demoStore[state.currentRoom].push(msg);
+          if (demoStore[state.currentRoom].length > SC.MAX_MESSAGES_PER_ROOM) {
+            demoStore[state.currentRoom] = demoStore[state.currentRoom].slice(-SC.MAX_MESSAGES_PER_ROOM);
+          }
+          seenIds.add(msg.id);
+          persistLocalState();
+          renderMessage(msg, true);
+          renderRooms();
+          if (channel) channel.post({ type: "msg", room: state.currentRoom, msg });
+        }
+      }
+
+      function syncFromStorage() {
+        if (state.liveMode) return;
+        const latest = SC.readStoredData();
+        if (!latest) return;
+        localUsers = SC.ensureAdminAccount(latest.users);
+        state.rooms = latest.rooms;
+        demoStore = latest.messages;
+        state.lastSavedAt = latest.savedAt;
+
+        if (isAuthenticated()) {
+          const key = state.currentUser.usernameKey;
+          if (!Object.prototype.hasOwnProperty.call(localUsers, key)) {
+            SC.clearSession();
+            SC.redirect("login.html?notice=removed");
+            return;
+          }
+          const refreshed = localUsers[key];
+          if (key !== SC.ADMIN_USERNAME_KEY && refreshed.disabled) {
+            SC.clearSession();
+            SC.redirect("login.html?notice=disabled");
+            return;
+          }
+          state.currentUser = SC.toSessionUser(key, refreshed);
+          renderProfile();
+          updateRoleUI();
+
+          const visible = SC.getVisibleRoomsForUser(state.currentUser, state.rooms);
+          if (!state.currentRoom || !visible.includes(state.currentRoom)) {
+            if (visible.length) switchRoom(visible[0]);
+            else renderEmptyRoomView();
+          } else {
+            switchRoom(state.currentRoom);
+          }
+        }
+      }
+
+      async function initFirebase() {
+        state.liveMode = true;
+        setStatus("warn", "Connecting...");
+        try {
+          const sdk = await SC.initFirebaseSdk();
+          firebaseRef = sdk.firebase;
+          auth = sdk.auth;
+          db = sdk.db;
+
+          auth.onAuthStateChanged(async (fbUser) => {
+            if (!fbUser) {
+              SC.redirect("login.html?notice=auth_required");
+              return;
+            }
+            const userProfile = await SC.fetchLiveUserProfile(db, fbUser);
+            if (!SC.isAdminUser(userProfile) && userProfile.disabled) {
+              await auth.signOut();
+              SC.redirect("login.html?notice=disabled");
+              return;
+            }
+
+            // Live user profile watcher (instant mute/disable/room access updates)
+            db.ref("users/" + fbUser.uid).on("value", async (snap) => {
+              const val = snap.val();
+              if (!val || !state.currentUser) return;
+              const isAdm = SC.isAdminUser(state.currentUser);
+              if (!isAdm && val.disabled) {
+                await auth.signOut();
+                SC.redirect("login.html?notice=disabled");
+                return;
+              }
+              state.currentUser.color = SC.safeColor(val.color);
+              state.currentUser.muted = isAdm ? false : Boolean(val.muted);
+              state.currentUser.allowedRooms = isAdm ? null : SC.sanitizeAllowedRooms(val.allowedRooms);
+              renderProfile();
+              updateRoleUI();
+              const visible = SC.getVisibleRoomsForUser(state.currentUser, state.rooms);
+              if (state.currentRoom && !visible.includes(state.currentRoom)) {
+                if (visible.length) switchRoom(visible[0]);
+                else renderEmptyRoomView();
+              } else {
+                renderRooms();
+              }
+            });
+
+            if (roomsListRef) roomsListRef.off();
+            roomsListRef = db.ref("rooms");
+            roomsListRef.on("value", (snap) => {
+              const val = snap.val();
+              const liveRooms = val ? Object.keys(val).map(SC.sanitizeRoom).filter(Boolean) : [];
+              state.rooms = liveRooms.slice(0, SC.MAX_ROOMS);
+              if (isAuthenticated()) {
+                const visible = SC.getVisibleRoomsForUser(state.currentUser, state.rooms);
+                if (!state.currentRoom || !visible.includes(state.currentRoom)) {
+                  if (visible.length) switchRoom(visible[0]);
+                  else renderEmptyRoomView();
+                } else {
+                  renderRooms();
+                }
+              }
+            });
+
+            unlockApp(userProfile);
+
+            if (connectedRef) connectedRef.off();
+            connectedRef = db.ref(".info/connected");
+            connectedRef.on("value", (snap) => {
+              setStatus(snap.val() ? "live" : "warn", snap.val() ? "Live · Saved" : "Reconnecting...");
+            });
+          });
+        } catch {
+          setStatus("err", "Offline");
+          showToast("Could not connect to Firebase.");
+        }
+      }
+
+      function initLocalMode() {
+        state.liveMode = false;
+        const user = SC.loadSavedLocalSession(localUsers);
+        if (!user) {
+          SC.redirect("login.html?notice=auth_required");
+          return;
+        }
+        setStatus(SC.storageOk ? "" : "warn", SC.storageOk ? "Saved Locally" : "Session Only");
+
+        channel = SC.createChannel((ev) => {
+          const payload = ev.data || {};
+          if (payload.type === "msg" && payload.room && payload.msg) {
+            const msg = SC.sanitizeMessage(payload.msg);
+            const room = SC.sanitizeRoom(payload.room);
+            if (!msg || !room) return;
+            if (!state.rooms.includes(room) && state.rooms.length < SC.MAX_ROOMS) state.rooms.push(room);
+            if (!demoStore[room]) demoStore[room] = [];
+            if (!demoStore[room].some((m) => m.id === msg.id)) demoStore[room].push(msg);
+            if (isAuthenticated()) {
+              if (room === state.currentRoom && !seenIds.has(msg.id)) {
+                seenIds.add(msg.id);
+                renderMessage(msg);
+              }
+              renderRooms();
+            }
+          } else if (payload.type === "delete" && payload.room && payload.id) {
+            if (isAuthenticated()) removeMessage(SC.sanitizeRoom(payload.room), payload.id, false);
+          } else if (payload.type === "room" && payload.room) {
+            const r = SC.sanitizeRoom(payload.room);
+            if (r && !state.rooms.includes(r) && state.rooms.length < SC.MAX_ROOMS) {
+              state.rooms.push(r);
+              if (!demoStore[r]) demoStore[r] = [];
+              if (isAuthenticated()) renderRooms();
+            }
+          } else if (payload.type === "room-delete" || payload.type === "clear-room" || payload.type === "sync") {
+            syncFromStorage();
+          }
+        });
+
+        window.addEventListener("storage", (e) => {
+          if (e.key === SC.STORAGE_DATA_KEY) syncFromStorage();
+        });
+
+        unlockApp(user);
+      }
+
+      async function handleLogout() {
+        SC.clearSession();
+        if (SC.hasFirebaseConfig && auth) {
+          try { await auth.signOut(); } catch { /* ignore */ }
+        }
+        SC.redirect("login.html?notice=logged_out");
+      }
+
+      // Sidebar & menu helpers
+      function openSidebar() {
+        el.sidebar.classList.add("open");
+        el.backdrop.classList.add("open");
+      }
+      function closeSidebar() {
+        el.sidebar.classList.remove("open");
+        el.backdrop.classList.remove("open");
+      }
+      function closeSaveMenu() {
+        el.saveMenu.classList.remove("open");
+        el.saveMenuBtn.setAttribute("aria-expanded", "false");
+        resetClearArm();
+      }
+
+      // Wire events
+      state.theme = SC.applyTheme(state.theme, [el.themeBtn]);
+      el.themeBtn.addEventListener("click", () => {
+        state.theme = SC.applyTheme(state.theme === "dark" ? "light" : "dark", [el.themeBtn]);
+      });
+
+      document.getElementById("openSidebar").addEventListener("click", openSidebar);
+      document.getElementById("closeSidebar").addEventListener("click", closeSidebar);
+      el.backdrop.addEventListener("click", closeSidebar);
+      el.logoutBtn.addEventListener("click", handleLogout);
+      el.headerLogoutBtn.addEventListener("click", handleLogout);
+
+      el.saveMenuBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!isAuthenticated()) return;
+        const willOpen = !el.saveMenu.classList.contains("open");
+        el.emojiPopover.classList.remove("open");
+        if (willOpen) {
+          updateMenuAvailability();
+          el.saveMenu.classList.add("open");
+          el.saveMenuBtn.setAttribute("aria-expanded", "true");
+        } else {
+          closeSaveMenu();
+        }
+      });
+
+      el.saveJsonBtn.addEventListener("click", () => {
+        if (!isAdmin()) return;
+        closeSaveMenu();
+        const payload = state.liveMode
+          ? { version: 2, savedAt: Date.now(), rooms: state.rooms, messages: { [state.currentRoom]: state.messagesLog } }
+          : SC.buildPayload(localUsers, state.rooms, demoStore, Date.now());
+        SC.downloadBlob(JSON.stringify(payload, null, 2), "chat-backup.json", "application/json");
+        showToast("Saved chat-backup.json");
+      });
+
+      el.loadJsonBtn.addEventListener("click", () => {
+        if (!isAdmin() || state.liveMode) return;
+        closeSaveMenu();
+        el.importInput.value = "";
+        el.importInput.click();
+      });
+
+      el.importInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || !isAdmin() || state.liveMode) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const incoming = JSON.parse(String(reader.result || "{}"));
+            const result = SC.mergeImportedIntoLocal(
+              { version: 2, savedAt: state.lastSavedAt, users: localUsers, rooms: state.rooms, messages: demoStore },
+              incoming
+            );
+            localUsers = result.data.users;
+            state.rooms = result.data.rooms;
+            demoStore = result.data.messages;
+            state.lastSavedAt = result.data.savedAt;
+            if (channel) channel.post({ type: "sync" });
+            if (state.currentRoom && state.rooms.includes(state.currentRoom)) switchRoom(state.currentRoom);
+            else if (state.rooms.length) switchRoom(state.rooms[0]);
+            else renderEmptyRoomView();
+            showToast(`Imported ${result.addedMsgs} message(s), ${result.addedUsers} new user(s).`);
+          } catch {
+            showToast("Invalid .json backup file.");
+          }
+        };
+        reader.onerror = () => showToast("Could not read backup file.");
+        reader.readAsText(file);
+      });
+
+      el.exportTxtBtn.addEventListener("click", () => {
+        if (!isAuthenticated() || !state.currentRoom) return;
+        closeSaveMenu();
+        const lines = state.messagesLog.map((m) => {
+          const t = SC.formatTime(m.ts);
+          return t ? `[${t}] ${m.user}: ${m.text}` : `${m.user}: ${m.text}`;
+        });
+        SC.downloadBlob(lines.join("\n") || "No messages yet.", `chat-${state.currentRoom}.txt`, "text/plain;charset=utf-8");
+        showToast(`Downloaded chat-${state.currentRoom}.txt`);
+      });
+
+      el.clearRoomBtn.addEventListener("click", () => {
+        if (!isAdmin() || !state.currentRoom) return;
+        if (!el.clearRoomBtn.classList.contains("armed")) {
+          el.clearRoomBtn.classList.add("armed");
+          el.clearRoomBtn.textContent = `⚠ Confirm clear #${state.currentRoom}`;
+          clearTimeout(clearArmTimer);
+          clearArmTimer = setTimeout(resetClearArm, 4000);
+          return;
+        }
+        closeSaveMenu();
+        clearRoomMessages(state.currentRoom);
+      });
+
+      async function handleAddRoom() {
+        const ok = await createRoom(el.newRoomInput.value);
+        if (ok) {
+          el.newRoomInput.value = "";
+          closeSidebar();
+        }
+      }
+      el.addRoomBtn.addEventListener("click", handleAddRoom);
+      el.addRoomForm.addEventListener("submit", (e) => { e.preventDefault(); handleAddRoom(); });
+      SC.wireEnterSubmit([el.newRoomInput], handleAddRoom);
+
+      function handleSendMessage() {
+        if (!isAuthenticated()) return;
+        sendMessage(el.msgInput.value);
+        el.msgInput.value = "";
+        el.msgInput.style.height = "auto";
+        el.charCount.textContent = "0/500";
+      }
+      el.sendMsgBtn.addEventListener("click", handleSendMessage);
+      el.chatForm.addEventListener("submit", (e) => { e.preventDefault(); handleSendMessage(); });
+
+      el.msgInput.addEventListener("input", () => {
+        el.msgInput.style.height = "auto";
+        el.msgInput.style.height = Math.min(el.msgInput.scrollHeight, 120) + "px";
+        el.charCount.textContent = el.msgInput.value.length + "/500";
+      });
+
+      el.msgInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          handleSendMessage();
+        }
+      });
+
+      // Emoji picker
+      SC.EMOJIS.forEach((em) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "emoji-btn";
+        btn.textContent = em;
+        btn.addEventListener("click", () => {
+          if (!isAuthenticated() || el.msgInput.disabled) return;
+          el.msgInput.value += em;
+          el.msgInput.dispatchEvent(new Event("input"));
+          el.msgInput.focus();
+        });
+        el.emojiPopover.appendChild(btn);
+      });
+
+      el.emojiToggle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!isAuthenticated() || el.emojiToggle.disabled) return;
+        closeSaveMenu();
+        el.emojiPopover.classList.toggle("open");
+      });
+
+      // Account settings modal
+      SC.wireCapsWarning(el.newPassword, el.accountCapsWarn);
+      el.accountBtn.addEventListener("click", () => {
+        if (!isAuthenticated()) return;
+        state.accountColor = state.currentUser.color;
+        el.accountUserLabel.textContent = state.currentUser.username;
+        el.accountRoleBadge.classList.toggle("hidden", !isAdmin());
+        el.currPassword.value = "";
+        el.newPassword.value = "";
+        el.confirmNewPassword.value = "";
+        SC.showAlert(el.accountMsg, "", "");
+        SC.renderColorSwatches(el.accountSwatches, state.accountColor, (hex) => {
+          state.accountColor = hex;
+        });
+        el.accountOverlay.classList.remove("hidden");
+        closeSidebar();
+      });
+
+      el.closeAccountBtn.addEventListener("click", () => el.accountOverlay.classList.add("hidden"));
+
+      async function handleAccountSave() {
+        if (!isAuthenticated()) return;
+        SC.showAlert(el.accountMsg, "", "");
+
+        const currPw = el.currPassword.value;
+        const newPw = el.newPassword.value;
+        const confirmNew = el.confirmNewPassword.value;
+        const wantsPwChange = Boolean(currPw || newPw || confirmNew);
+
+        if (wantsPwChange) {
+          if (!currPw) {
+            SC.showAlert(el.accountMsg, "error", "Enter your current password to set a new one.");
+            return;
+          }
+          if (newPw.length < 6) {
+            SC.showAlert(el.accountMsg, "error", "New password must be at least 6 characters.");
+            return;
+          }
+          if (newPw !== confirmNew) {
+            SC.showAlert(el.accountMsg, "error", "New passwords do not match.");
+            return;
+          }
+        }
+
+        if (state.liveMode && auth && auth.currentUser && db && firebaseRef) {
+          el.saveAccountBtn.disabled = true;
+          try {
+            if (wantsPwChange) {
+              const cred = firebaseRef.auth.EmailAuthProvider.credential(auth.currentUser.email, currPw);
+              await auth.currentUser.reauthenticateWithCredential(cred);
+              await auth.currentUser.updatePassword(newPw);
+            }
+            await db.ref("users/" + auth.currentUser.uid + "/color").set(state.accountColor);
+            state.currentUser.color = state.accountColor;
+            renderProfile();
+            el.accountOverlay.classList.add("hidden");
+            showToast(wantsPwChange ? "Account and password updated!" : "Avatar color updated!");
+          } catch (err) {
+            SC.showAlert(el.accountMsg, "error", SC.mapFirebaseAuthError(err));
+          } finally {
+            el.saveAccountBtn.disabled = false;
+          }
+          return;
+        }
+
+        refreshLocalFromStorageIfNewer();
+        const key = state.currentUser.usernameKey;
+        const rec = Object.prototype.hasOwnProperty.call(localUsers, key) ? localUsers[key] : null;
+        if (!rec) {
+          SC.showAlert(el.accountMsg, "error", "Account record not found. Please log in again.");
+          return;
+        }
+
+        if (wantsPwChange) {
+          const salt = String(rec.salt).trim().toLowerCase();
+          const expectedHash = String(rec.hash).trim().toLowerCase();
+          const iterations = Math.max(1, Math.min(20000, Number(rec.iterations) || SC.HASH_ITERATIONS));
+          const computed = SC.hashPassword(currPw, salt, iterations);
+          if (!SC.constantTimeEqual(computed, expectedHash)) {
+            SC.showAlert(el.accountMsg, "error", "Current password is incorrect.");
+            return;
+          }
+          rec.salt = SC.randomHex(16);
+          rec.hash = SC.hashPassword(newPw, rec.salt, SC.HASH_ITERATIONS);
+          rec.iterations = SC.HASH_ITERATIONS;
+        }
+
+        rec.color = SC.safeColor(state.accountColor);
+        rec.updatedAt = Date.now();
+        state.currentUser.color = rec.color;
+        persistLocalState();
+        if (channel) channel.post({ type: "sync" });
+        renderProfile();
+        el.accountOverlay.classList.add("hidden");
+        showToast(wantsPwChange ? "Account and password updated!" : "Avatar color updated!");
+      }
+
+      el.saveAccountBtn.addEventListener("click", handleAccountSave);
+      el.accountForm.addEventListener("submit", (e) => { e.preventDefault(); handleAccountSave(); });
+      SC.wireEnterSubmit([el.currPassword, el.newPassword, el.confirmNewPassword], handleAccountSave);
+
+      document.addEventListener("click", (e) => {
+        if (!el.emojiPopover.contains(e.target) && e.target !== el.emojiToggle) {
+          el.emojiPopover.classList.remove("open");
+        }
+        if (!el.saveMenu.contains(e.target) && !el.saveMenuBtn.contains(e.target)) {
+          closeSaveMenu();
+        }
+      });
+
+      // Boot
+      if (SC.hasFirebaseConfig) {
+        initFirebase();
+      } else {
+        initLocalMode();
+      }
+    })();
+  </script>
+</body>
+</html>
